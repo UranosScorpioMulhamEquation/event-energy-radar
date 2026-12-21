@@ -187,38 +187,43 @@ def calculate_chart(birth_date: date, birth_time_input, birth_city: City, return
         
     return SolarChart(birth_local, return_local, solar_asc_deg, solar_mc_deg, asc_sign_name, planet_rows, house_system=house_system_name)
 
-def run_usm_engine_daily(birth_date):
-    homo_k = 6.18; eris_k = 9.3; neptune_k = 10.77; tolerance = 0.3
+def _delta(x):
+    return abs(x - round(x))
+
+def critical_year_metrics(age):
+    """معادلة السنوات الحرجة الجديدة (نبتون/هوميا/إيريس بالمضاعفات التوافقية)."""
+    d_n = _delta(16 * age / 164.8)
+    d_h = _delta(38 * age / 283)
+    d_e = _delta(59 * age / 557)
+    score = math.sqrt((d_n ** 2 + d_h ** 2 + d_e ** 2) / 3)
+    return d_n, d_h, d_e, score, max(d_n, d_h, d_e) <= 0.30
+
+def run_critical_engine_daily(birth_date):
     data = []
     for i in range(1, 200):
-        homo_dev = abs((i / homo_k) - round(i / homo_k))
-        eris_dev = abs((i / eris_k) - round(i / eris_k))
-        neptune_dev = abs((i / neptune_k) - round(i / neptune_k))
-        status = "CRITICAL" if (homo_dev <= tolerance and eris_dev <= tolerance and neptune_dev <= tolerance) else "Normal"
-        offset_day = int(eris_dev * 30)
-        offset_month = int(homo_dev * 12)
+        d_n, d_h, d_e, score, is_crit = critical_year_metrics(i)
+        status = "CRITICAL" if is_crit else "Normal"
+        offset_day = int(d_e * 30)
+        offset_month = int(d_h * 12)
         target_year = birth_date.year + i
         new_day = birth_date.day + offset_day
         new_month = birth_date.month + offset_month
         new_year = target_year
-        while new_day > 30: 
+        while new_day > 30:
             new_day -= 30
             new_month += 1
         while new_month > 12:
             new_month -= 12
             new_year += 1
         risk_date_str = f"{new_year}-{new_month:02d}-{new_day:02d}"
-        data.append([risk_date_str, i, round(homo_dev, 4), round(eris_dev, 4), round(neptune_dev, 4), status])
-    return pd.DataFrame(data, columns=["Risk Date", "Age (Year)", "Homo Dev", "Eris Dev", "Neptune Dev", "Status"])
+        data.append([risk_date_str, i, round(d_h, 4), round(d_e, 4), round(d_n, 4), round(score, 4), status])
+    return pd.DataFrame(data, columns=["Risk Date", "Age (Year)", "Haumea Dev", "Eris Dev", "Neptune Dev", "Score", "Status"])
 
 def is_year_critical(birth_date, event_date):
-    homo_k = 6.18; eris_k = 9.3; neptune_k = 10.77; tolerance = 0.3
     age_at_event = event_date.year - birth_date.year
-    if age_at_event <= 0: return False
-    homo_dev = abs((age_at_event / homo_k) - round(age_at_event / homo_k))
-    eris_dev = abs((age_at_event / eris_k) - round(age_at_event / eris_k))
-    neptune_dev = abs((age_at_event / neptune_k) - round(age_at_event / neptune_k))
-    return (homo_dev <= tolerance and eris_dev <= tolerance and neptune_dev <= tolerance)
+    if age_at_event <= 0:
+        return False
+    return critical_year_metrics(age_at_event)[4]
 
 def get_julian_day_precise(target_date, target_time, tz_str="UTC") -> float:
     try: tz = ZoneInfo(tz_str)
